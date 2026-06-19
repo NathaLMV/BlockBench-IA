@@ -1,51 +1,64 @@
 # BlockBench-IA
 
-Agente de IA que **crea modelos 3D para Minecraft (Bedrock / Java) y Hytale**, listos
-para abrir en [Blockbench](https://www.blockbench.net/). Describe lo que quieres en
-lenguaje natural y el agente diseña la geometría (huesos articulables + cubos) usando
-Claude, y la exporta al formato de cada plataforma.
-
-## ¿Cómo funciona?
+Agente de IA que **crea modelos 3D para Minecraft (Bedrock / Java) y Hytale** directamente
+**dentro de [Blockbench](https://www.blockbench.net/)**. Describe lo que quieres en lenguaje
+natural y Claude construye el modelo en vivo en tu proyecto abierto —huesos, cubos y una
+textura inicial— dirigiendo el [plugin MCP de Blockbench](https://github.com/jasonjgardner/blockbench-mcp-plugin)
+de jasonjgardner.
 
 ```
 descripción en lenguaje natural
-      │
-      ▼
-  Claude (Opus 4.8, salida estructurada)  ──►  modelo canónico (huesos + cubos)
-      │
-      ▼
-  exportadores por plataforma
-      ├─ Blockbench  → .bbmodel
-      ├─ MC Bedrock  → .geo.json   (format_version 1.16.0)
-      ├─ MC Java     → .json       (modelo de bloque/objeto)
-      └─ Hytale      → .hytale.json + .hytale.bbmodel
+        │
+        ▼
+  agente director (Claude Opus 4.8)
+        │  cliente MCP local
+        ▼
+  plugin MCP de Blockbench  ──►  el modelo aparece y se edita EN VIVO en Blockbench
+        (cubos, grupos/huesos, texturas, paint, Hytale…)
 ```
 
-El **modelo canónico** usa convenciones estilo Bedrock (16 px = 1 bloque, eje Y hacia
-arriba, `origin` = esquina mínima de cada cubo) y es la fuente única desde la que se
-generan todos los formatos.
+> El plugin expone un servidor **local** (`http://localhost:3000/bb-mcp`). Por eso nos
+> conectamos con un **cliente MCP local** y la clave de API de Anthropic se queda en tu
+> máquina (no viaja al cliente).
 
-## Instalación
+## Requisitos
 
-```bash
-pip install -r requirements.txt
-cp .env.example .env        # y pon tu ANTHROPIC_API_KEY
-```
+- **Blockbench** (versión de escritorio).
+- **Python ≥ 3.10** y las dependencias: `pip install -r requirements.txt`.
+- Una clave de API de Anthropic en `ANTHROPIC_API_KEY` (variable de entorno o archivo `.env`).
 
-Necesitas una clave de API de Anthropic en `ANTHROPIC_API_KEY` (variable de entorno o
-archivo `.env`).
+## Puesta en marcha
+
+1. **Instala el plugin MCP en Blockbench**: `File ▸ Plugins ▸ Load Plugin from URL` y pega:
+   ```
+   https://jasonjgardner.github.io/blockbench-mcp-plugin/mcp.js
+   ```
+2. **Activa el servidor MCP** y revisa el puerto/endpoint en
+   `Settings ▸ General ▸ MCP Server Port / MCP Server Endpoint` (por defecto
+   `3000` y `/bb-mcp`).
+3. Deja Blockbench abierto con un proyecto (nuevo o existente).
+4. Instala las dependencias y configura tu clave:
+   ```bash
+   pip install -r requirements.txt
+   cp .env.example .env        # y pon tu ANTHROPIC_API_KEY
+   ```
 
 ## Uso
 
-### Generar un modelo con IA
+### Crear en vivo dentro de Blockbench (modo principal)
 
 ```bash
-python -m blockbench_ia "un robot pequeño y amistoso" \
-    --platforms bedrock java hytale bbmodel \
-    --out ./output
+python -m blockbench_ia "un golem de piedra musgoso"
 ```
 
-Refinamiento iterativo (se puede repetir `--refine`, mantiene el contexto):
+El modelo se construye en el proyecto abierto y se pinta una textura inicial. Opciones:
+
+| Opción            | Descripción                                                            |
+| ----------------- | ---------------------------------------------------------------------- |
+| `--refine "..."`  | Ajusta el modelo ya construido (repetible, mantiene la sesión).        |
+| `--no-texture`    | Solo geometría, sin pintar textura.                                    |
+| `--mcp-url URL`   | URL del servidor MCP (def. `http://localhost:3000/bb-mcp`).            |
+| `--model ID`      | Modelo de Claude (def. `claude-opus-4-8`).                             |
 
 ```bash
 python -m blockbench_ia "un dragón" \
@@ -53,79 +66,75 @@ python -m blockbench_ia "un dragón" \
     --refine "añade cuernos en la cabeza"
 ```
 
-Opciones útiles:
+### Dirigirlo desde Claude Code / Claude Desktop / VS Code (alternativa)
 
-| Opción              | Descripción                                                        |
-| ------------------- | ------------------------------------------------------------------ |
-| `--platforms`       | `bedrock`, `java`, `hytale`, `bbmodel` (por defecto: todas).        |
-| `--out`             | Carpeta de salida (por defecto `./output`).                        |
-| `--name`            | Nombre base de los archivos (por defecto, el nombre del modelo).   |
-| `--model`           | ID del modelo de Claude (por defecto `claude-opus-4-8`).           |
-| `--refine`          | Instrucción de cambio sobre el modelo anterior (repetible).        |
-| `--save-canonical`  | Guarda también el modelo canónico como `<nombre>.canonical.json`.  |
-| `--from-json`       | Exporta desde un canónico ya guardado **sin** llamar a la API.     |
+Si prefieres usar tu cliente de IA en vez de nuestro orquestador, conéctalo al mismo
+servidor MCP con las configuraciones de `clients/`:
 
-### Exportar sin IA (offline)
+- **Claude Code / VS Code**: usa `clients/mcp.json` (servidor HTTP a `http://localhost:3000/bb-mcp`).
+- **Claude Desktop**: usa el bloque de `clients/claude_desktop_config.snippet.json`
+  (proxy `mcp-remote`, requiere Node.js).
+- Carga `clients/BLOCKBENCH_SKILL.md` como instrucciones para que el modelo siga las
+  convenciones de Minecraft/Hytale y texturice.
 
-Si ya tienes un modelo canónico (por ejemplo `examples/robot.canonical.json`), puedes
-exportarlo directamente sin consumir API:
+### Exportar a archivos (sin Blockbench abierto)
+
+Vía secundaria offline, por si quieres archivos en vez de construir en vivo:
 
 ```bash
-python -m blockbench_ia --from-json examples/robot.canonical.json \
-    --platforms bedrock bbmodel --out ./output --name robot
+# Generar con IA y exportar (.bbmodel/.geo.json/Java/Hytale)
+python -m blockbench_ia "un robot pequeño" --export --platforms bedrock java bbmodel hytale
+
+# Exportar desde un modelo canónico ya guardado (sin llamar a la API)
+python -m blockbench_ia --from-json examples/robot.canonical.json --platforms bedrock --name robot
 ```
 
-### Desde código
+Luego importa en Blockbench: `.bbmodel` con `File ▸ Open Model`; `.geo.json` con
+`File ▸ Import ▸ Bedrock Model`; `.json` (Java) con `File ▸ Import ▸ Java Block/Item Model`.
 
-```python
-from blockbench_ia import ModelAgent
-from blockbench_ia.exporters import to_bedrock, to_bbmodel
+## Verificación local
 
-agent = ModelAgent()                      # usa claude-opus-4-8
-modelo = agent.generate("una espada mágica")
-modelo = agent.refine("hazla más larga")  # refina manteniendo el contexto
+`tests/verify.py` comprueba la capa MCP contra un servidor de prueba (sin Blockbench ni
+API), valida la config de cliente y los exportadores offline:
 
-geo = to_bedrock(modelo)                  # dict listo para volcar a .geo.json
-bb  = to_bbmodel(modelo, fmt="bedrock")   # dict listo para volcar a .bbmodel
+```bash
+python tests/stub_server.py 3999 &        # servidor MCP de prueba
+python tests/verify.py http://127.0.0.1:3999/mcp
 ```
 
-## Importar en Blockbench
-
-- **`.bbmodel`** → `File ▸ Open Model` (formato nativo de Blockbench).
-- **`.geo.json`** → `File ▸ Import ▸ Bedrock Model`.
-- **`.json` (Java)** → `File ▸ Import ▸ Java Block/Item Model`.
-- **`.hytale.bbmodel`** → `File ▸ Open Model` (formato genérico editable).
-
-Los modelos se generan **sin textura**: abre el modelo en Blockbench, crea una textura
-del tamaño indicado (`texture_width` × `texture_height`) y píntala sobre el mapa UV ya
-desplegado.
+La prueba **end-to-end real** (construir en Blockbench) requiere Blockbench abierto con el
+plugin y su servidor activos en tu equipo.
 
 ## Notas y limitaciones
 
-- **Minecraft Java**: los modelos de bloque/objeto son estáticos (sin huesos
-  articulables) y Minecraft limita las coordenadas al rango `-16..32` por elemento. El
-  exportador aplana los cubos y avisa en el propio archivo si alguno se sale de rango.
-  Funciona mejor con modelos del tamaño de un bloque.
-- **Hytale**: no existe (todavía) un esquema de modelo oficial y público. El exportador
-  produce una representación genérica de huesos/cubos (`.hytale.json`) y un `.bbmodel`
-  genérico editable. Si Hytale publica un formato oficial, basta con adaptar
-  `blockbench_ia/exporters/hytale.py`: el modelo canónico ya contiene toda la
-  información necesaria.
+- **Servidor local**: el conector `mcp_servers` por URL de la API de Anthropic no alcanza
+  `localhost`; por eso usamos un cliente MCP local. Mantén Blockbench abierto mientras
+  generas.
+- **Textura inicial**: se pinta con las herramientas de relleno/paint del plugin, así que
+  es una base de colores planos para refinar luego, no arte final.
+- **Hytale**: el agente configura propiedades/formato de Hytale si el plugin expone esas
+  herramientas (el plugin incluye soporte específico de Hytale).
+- **Java offline**: los modelos de bloque son estáticos y Minecraft limita las coordenadas
+  a `-16..32` por elemento; el exportador avisa si algún cubo se sale de rango.
 
 ## Estructura del proyecto
 
 ```
 blockbench_ia/
-├── agent.py            # agente Claude (generate / refine)
-├── schema.py           # esquema de salida estructurada (Pydantic)
+├── director.py         # agente que dirige Blockbench en vivo vía MCP (modo principal)
+├── mcp_client.py       # conexión al servidor MCP del plugin (Streamable HTTP)
+├── agent.py            # generación de modelo por IA para exportar a archivos (offline)
+├── schema.py           # esquema de salida estructurada (vía offline)
 ├── model.py            # normalización del modelo canónico
 ├── cli.py              # interfaz de línea de comandos
-└── exporters/
-    ├── bedrock.py      # → .geo.json
-    ├── java.py         # → .json (bloque/objeto)
-    ├── bbmodel.py      # → .bbmodel (bedrock / free)
-    ├── hytale.py       # → .hytale.json
-    └── _uv.py          # mapeo UV de caja compartido
-examples/
-└── robot.canonical.json
+└── exporters/          # .bbmodel / .geo.json / Java / Hytale (vía offline)
+clients/                # configs para Claude Code/Desktop/VS Code + skill de convenciones
+examples/               # modelo canónico de ejemplo
+tests/                  # servidor MCP de prueba + verificación
 ```
+
+## Créditos
+
+El soporte de creación en vivo se apoya en el
+[Blockbench MCP plugin](https://github.com/jasonjgardner/blockbench-mcp-plugin) de
+jasonjgardner.

@@ -1,0 +1,9 @@
+{
+  "//": "Pega este bloque dentro de claude_desktop_config.json. Claude Desktop necesita un proxy stdio->HTTP (mcp-remote) porque no habla Streamable HTTP directamente. Requiere Node.js (npx).",
+  "mcpServers": {
+    "blockbench": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "http://localhost:3000/bb-mcp"]
+    }
+  }
+}
